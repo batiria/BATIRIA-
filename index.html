@@ -329,9 +329,9 @@ body{padding-bottom:calc(84px + env(safe-area-inset-bottom,0px))}
       <button type="button" class="btn ghost small" id="a-back">Changer d'adresse ou renvoyer un code</button>
     </div>
     <div class="panel" id="a-wait" hidden>
-      <h1>Accès en attente</h1>
-      <p>Tu es bien connecté avec <strong id="a-waitMail"></strong>, mais aucune entreprise ne t'a encore ajouté.</p>
-      <p><b>Tu travailles dans une entreprise déjà cliente ?</b> Demande à ton responsable de t'inviter avec cette adresse, puis reconnecte-toi.</p>
+      <h1 id="a-waitTitre">Bienvenue sur Batiria</h1>
+      <p id="a-waitIntro">Tu es bien connecté avec <strong id="a-waitMail"></strong>.</p>
+      <p id="a-waitEquipe"><b>Ton entreprise utilise déjà Batiria ?</b> Demande à ton responsable de t'inviter avec cette adresse, puis reconnecte-toi.</p>
       <div id="a-demande" style="display:flex;flex-direction:column;gap:12px"></div>
       <button type="button" class="btn ghost" data-logout>Se déconnecter</button>
     </div>
@@ -385,6 +385,7 @@ body{padding-bottom:calc(84px + env(safe-area-inset-bottom,0px))}
   <!-- CHANTIERS -->
   <div class="panel" id="notifPanel" hidden></div>
   <section class="view" id="view-chantiers">
+    <div class="alert" id="essaiInfo" hidden></div>
     <div class="panel" id="jourPanel" hidden></div>
     <div class="panel" id="chListPanel">
       <div class="row"><h2>Mes chantiers</h2><span class="pill" id="chCount"></span></div>
@@ -1375,6 +1376,11 @@ async function ouvrirApp(fin){
   $("authView").hidden = true; $("appView").hidden = false;
   await appliquerEntreprise();
   $("companyLabel").textContent = `${ME.entreprise.nom} · ${ROLES[data.role]}`;
+  { const e = ME.entreprise, box = $("essaiInfo");
+    const enEssai = e.essai_fin && !e.abonne && ["admin", "conducteur"].includes(data.role);
+    box.hidden = !enEssai;
+    if (enEssai) { const j = Math.max(0, Math.ceil((new Date(e.essai_fin) - Date.now()) / 86400000));
+      box.innerHTML = `<b>Essai gratuit</b> jusqu'au ${esc(finEssai(e.essai_fin))} (encore ${j} jour${j > 1 ? "s" : ""}). Pour continuer ensuite, écris à <a href="mailto:batiria.contact@gmail.com">batiria.contact@gmail.com</a>.`; } }
   $("tab-equipe").hidden = !peut.admin();
   $("tab-analyse").hidden = !["admin", "conducteur"].includes(data.role);
   $("tab-historique").hidden = true;
@@ -2020,8 +2026,21 @@ $("cgvAccepter").addEventListener("click", async () => {
   location.reload();
 });
 async function notifier(corps){ try { await appelFonction("notifier", corps); return true; } catch { return false; } }
+const finEssai = (iso) => new Date(iso).toLocaleDateString("fr-FR", { day: "2-digit", month: "2-digit", year: "numeric" });
 async function afficherAttente(){
   showAuth("a-wait"); $("a-waitMail").textContent = ME.user.email;
+  $("a-waitTitre").textContent = "Bienvenue sur Batiria"; $("a-waitEquipe").hidden = false;
+  // Déjà dans une entreprise, mais coupée (essai terminé ou suspension)
+  const st = await sb.rpc("mon_statut");
+  const m = st.data;
+  if (m && m.entreprise && !m.actif) {
+    const finie = m.entreprise_active === false && !m.abonne && m.essai_fin && new Date(m.essai_fin) < new Date();
+    $("a-waitTitre").textContent = finie ? "Essai terminé" : "Accès suspendu"; $("a-waitEquipe").hidden = true;
+    $("a-demande").innerHTML = finie
+      ? `<div class="alert">L'essai gratuit de <b>${esc(m.entreprise)}</b> s'est terminé le ${esc(finEssai(m.essai_fin))}. Tes chantiers et tes données sont conservés.</div><p>${m.role === "admin" ? `Pour continuer avec Batiria, écris-nous à <a href="mailto:batiria.contact@gmail.com">batiria.contact@gmail.com</a> : on réactive ton espace dès réception.` : "Ton responsable peut réactiver l'abonnement en contactant Batiria."}</p>`
+      : `<div class="alert">L'accès de <b>${esc(m.entreprise)}</b> est suspendu pour le moment.</div><p>${m.role === "admin" ? `Contacte-nous à <a href="mailto:batiria.contact@gmail.com">batiria.contact@gmail.com</a>.` : "Rapproche-toi de ton responsable."}</p>`;
+    return;
+  }
   const { data } = await sb.from("demandes").select("*").eq("user_id", ME.user.id).order("created_at", { ascending: false }).limit(1);
   const d = (data || [])[0];
   const box = $("a-demande");
@@ -2030,12 +2049,13 @@ async function afficherAttente(){
     $("dmRefresh").addEventListener("click", () => location.reload());
   } else {
     box.innerHTML = `${d && d.statut === "refusee" ? `<div class="alert err">Ta précédente demande n'a pas été acceptée. Tu peux en refaire une ou contacter Batiria.</div>` : ""}
-      <div class="tag"><b>+</b>Nouvelle entreprise ? Demande un accès</div>
+      <div class="tag"><b>+</b>Nouvelle entreprise ? Essaie Batiria gratuitement 14 jours</div>
       <label class="f">Nom de l'entreprise<input type="text" id="dmEnt" maxlength="120" placeholder="Ex. : Étanchéité Rhône-Alpes"></label>
       <div class="grid2"><label class="f">Ton nom<input type="text" id="dmNom" maxlength="120" placeholder="Prénom Nom"></label><label class="f">Téléphone<input type="text" id="dmTel" inputmode="tel" maxlength="40" placeholder="06…"></label></div>
       <label class="f">Message (facultatif)<textarea id="dmMsg" rows="2" maxlength="1000" placeholder="Taille de l'équipe, besoin…"></textarea></label>
       <label class="cgv"><input type="checkbox" id="dmCgv"> <span>J'ai lu et j'accepte les <a href="${CGV_URL}" target="_blank" rel="noopener">conditions générales</a> pour mon entreprise.</span></label>
-      <button type="button" class="btn primary" id="dmEnvoyer">Envoyer ma demande</button>`;
+      <button type="button" class="btn primary" id="dmEnvoyer">Démarrer mon essai gratuit</button>
+      <div class="hint">Ton espace s'ouvre tout de suite, sans carte bancaire, et tu en es l'administrateur. À la fin des 14 jours, on te recontacte pour continuer.</div>`;
     $("dmEnvoyer").addEventListener("click", envoyerDemande);
   }
 }
@@ -2043,10 +2063,11 @@ async function envoyerDemande(){
   const entreprise = $("dmEnt").value.trim();
   if (entreprise.length < 2) return authMsg("Indique le nom de ton entreprise.");
   if (!$("dmCgv").checked) return authMsg("Merci d'accepter les conditions générales.");
-  const b = $("dmEnvoyer"); b.disabled = true; b.textContent = "Envoi…";
-  const { data, error } = await sb.from("demandes").insert({ entreprise, nom: $("dmNom").value.trim(), telephone: $("dmTel").value.trim(), message: $("dmMsg").value.trim(), email: ME.user.email, cgv_version: CGV_VERSION }).select("id").single();
-  if (error) { b.disabled = false; b.textContent = "Envoyer ma demande"; return authMsg("Demande non envoyée : " + error.message); }
+  const b = $("dmEnvoyer"); b.disabled = true; b.textContent = "Ouverture de ton espace…";
+  const { data, error } = await sb.from("demandes").insert({ entreprise, nom: $("dmNom").value.trim(), telephone: $("dmTel").value.trim(), message: $("dmMsg").value.trim(), email: ME.user.email, cgv_version: CGV_VERSION }).select("id, statut").single();
+  if (error) { b.disabled = false; b.textContent = "Démarrer mon essai gratuit"; return authMsg("Inscription impossible : " + error.message); }
   await notifier({ type: "demande", id: data.id });
+  if (data.statut === "acceptee") { toast("Ton espace est ouvert ! Choisis maintenant ton code PIN."); return setTimeout(() => location.reload(), 900); }
   afficherAttente();
 }
 
@@ -2065,17 +2086,20 @@ function renderSA(){
   const att = SA.demandes.filter(x => x.statut === "en_attente");
   $("saNbDem").textContent = att.length + (att.length > 1 ? " en attente" : " en attente");
   $("saDem").innerHTML = att.length ? att.map(x => `<div class="item"><div class="l"><strong>${esc(x.entreprise)}</strong><span>${esc([x.nom, x.email, x.telephone].filter(Boolean).join(" · "))}</span>${x.message ? `<span>${esc(x.message)}</span>` : ""}<span>${esc(dateCourte(x.created_at))}</span></div><div class="r"><button type="button" class="btn primary small" data-sa="valider" data-id="${x.id}">Valider</button><button type="button" class="btn ghost small" data-sa="refuser" data-id="${x.id}">${SA.confirm === "r:" + x.id ? "Confirmer" : "Refuser"}</button></div></div>`).join("")
-    : `<div class="empty">Aucune demande en attente.</div>`;
+    : `<div class="empty">Aucune demande en attente. Les nouvelles entreprises ouvrent leur essai toutes seules : elles apparaissent dans la liste ci-dessous.</div>`;
   let total = 0;
   $("saEnt").innerHTML = SA.entreprises.map(x => {
     const bureau = x.nb_admin + x.nb_conducteur, montant = bureau * TARIFS.bureau + x.nb_chef * TARIFS.chef + x.nb_compagnon * TARIFS.technicien;
-    if (x.actif) total += montant;
-    return `<div class="item"><div class="l"><strong>${esc(x.nom)} ${x.actif ? "" : `<span class="pill">Suspendue</span>`}</strong>
+    const essai = x.essai_fin && !x.abonne, finie = essai && new Date(x.essai_fin) < new Date();
+    if (x.actif && !essai) total += montant;
+    const pill = essai ? `<span class="pill">${finie ? "Essai terminé le" : "Essai jusqu'au"} ${esc(finEssai(x.essai_fin))}</span>` : x.actif ? "" : `<span class="pill">Suspendue</span>`;
+    const btnEssai = essai ? `<button type="button" class="btn primary small" data-sa="client" data-id="${x.id}">${SA.confirm === "c:" + x.id ? "Confirmer" : "Passer client"}</button><button type="button" class="btn small" data-sa="prolonger" data-id="${x.id}">+14 jours</button>` : "";
+    return `<div class="item"><div class="l"><strong>${esc(x.nom)} ${pill}</strong>
       <span>${bureau} bureau · ${x.nb_chef} chef${x.nb_chef > 1 ? "s" : ""} · ${x.nb_compagnon} technicien${x.nb_compagnon > 1 ? "s" : ""}${x.nb_invitations ? ` · ${x.nb_invitations} invitation${x.nb_invitations > 1 ? "s" : ""} en attente` : ""}</span>
       <span>${x.admin_email ? esc(x.admin_email) + " · " : ""}depuis le ${esc(frDate(x.created_at))} · <b>${nb(montant)} € HT / mois</b></span></div>
-      <div class="r"><button type="button" class="btn ${x.actif ? "ghost" : ""} small" data-sa="${x.actif ? "suspendre" : "reactiver"}" data-id="${x.id}">${x.actif ? (SA.confirm === "s:" + x.id ? "Confirmer" : "Suspendre") : "Réactiver"}</button></div></div>`;
+      <div class="r">${btnEssai}${essai && !x.actif ? "" : `<button type="button" class="btn ${x.actif ? "ghost" : ""} small" data-sa="${x.actif ? "suspendre" : "reactiver"}" data-id="${x.id}">${x.actif ? (SA.confirm === "s:" + x.id ? "Confirmer" : "Suspendre") : "Réactiver"}</button>`}</div></div>`;
   }).join("") || `<div class="empty">Aucune entreprise.</div>`;
-  $("saTotal").innerHTML = `Total des abonnements actifs : <b>${nb(total)} € HT / mois</b> (Bureau ${nb(TARIFS.bureau)} €, Chef ${nb(TARIFS.chef)} €, Technicien ${nb(TARIFS.technicien)} € par poste, hors frais d'installation).`;
+  $("saTotal").innerHTML = `Total des abonnements actifs (hors essais) : <b>${nb(total)} € HT / mois</b> (Bureau ${nb(TARIFS.bureau)} €, Chef ${nb(TARIFS.chef)} €, Technicien ${nb(TARIFS.technicien)} € par poste, hors frais d'installation).`;
 }
 $("view-batiria").addEventListener("click", async (e) => {
   const b = e.target.closest("[data-sa]"); if (!b) return;
@@ -2094,6 +2118,18 @@ $("view-batiria").addEventListener("click", async (e) => {
     const { error } = await sb.rpc("sa_refuser_demande", { p_id: id });
     if (error) return toast("Impossible : " + error.message);
     toast("Demande refusée"); return chargerSA();
+  }
+  if (a === "client") {
+    if (SA.confirm !== "c:" + id) { SA.confirm = "c:" + id; return renderSA(); }
+    SA.confirm = null;
+    const { error } = await sb.rpc("sa_passer_client", { p_id: id });
+    if (error) return toast("Impossible : " + error.message);
+    toast("C'est un client : il ne sera plus coupé automatiquement"); return chargerSA();
+  }
+  if (a === "prolonger") {
+    const { error } = await sb.rpc("sa_prolonger_essai", { p_id: id, p_jours: 14 });
+    if (error) return toast("Impossible : " + error.message);
+    toast("Essai prolongé de 14 jours"); return chargerSA();
   }
   if (a === "suspendre" || a === "reactiver") {
     if (a === "suspendre" && SA.confirm !== "s:" + id) { SA.confirm = "s:" + id; return renderSA(); }
