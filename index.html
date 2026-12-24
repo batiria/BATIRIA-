@@ -304,6 +304,7 @@ body{padding-bottom:calc(84px + env(safe-area-inset-bottom,0px))}
 #anGrid{display:grid;gap:14px}
 @media (min-width:1000px){#anGrid{grid-template-columns:repeat(2,minmax(0,1fr))}}
 .pin-links{display:flex;justify-content:center;gap:8px;flex-wrap:wrap}
+.saap select{font:400 14px var(--body);color:var(--ink);background:var(--sunk);border:1px solid var(--line);border-radius:2px;padding:6px 8px;min-height:36px;max-width:100%}
 </style>
 </head>
 <body>
@@ -397,6 +398,7 @@ body{padding-bottom:calc(84px + env(safe-area-inset-bottom,0px))}
       <label class="f">Nom du chantier<input type="text" id="ch-nom" placeholder="Ex. Résidence Les Tilleuls"></label>
       <div class="grid2"><label class="f">Ville<input type="text" id="ch-ville"></label><label class="f">Client<input type="text" id="ch-client"></label></div>
       <label class="f">Adresse<input type="text" id="ch-adresse"></label>
+      <div class="grid2"><label class="f">Contact client (nom)<input type="text" id="ch-cnom" placeholder="Ex. M. Durand"></label><label class="f">E-mail du contact client<input type="email" inputmode="email" id="ch-cmail" placeholder="Reçoit les rapports"></label></div>
       <button type="button" class="btn primary" id="ch-create">Créer le chantier</button>
       <div class="hint">Tu es affecté automatiquement au chantier que tu crées.</div>
     </div>
@@ -442,6 +444,13 @@ body{padding-bottom:calc(84px + env(safe-area-inset-bottom,0px))}
       <div class="hint" id="saTotal"></div>
       <div class="list" id="saEnt"></div>
       <div class="hint">Suspendre coupe immédiatement l'accès de tous les comptes de l'entreprise (impayé). Les données sont gardées : « Réactiver » rend l'accès.</div>
+    </div>
+    <div class="panel">
+      <div class="row"><h2>Apporteurs d'affaires</h2><span class="pill" id="saNbAp"></span></div>
+      <div class="hint">Un apporteur se connecte à l'appli avec son e-mail : il voit toutes les entreprises et leur abonnement (et qui les a apportées), sans rien pouvoir modifier. Une entreprise qui s'inscrit avec son lien (ou son code) lui est rattachée toute seule ; sinon, choisis l'apporteur dans la liste des entreprises.</div>
+      <div class="list" id="saAp"></div>
+      <div class="grid2"><label class="f">Nom de l'apporteur<input type="text" id="saApNom"></label><label class="f">Son e-mail<input type="email" id="saApMail" inputmode="email"></label></div>
+      <button type="button" class="btn" id="saApCreer">Ajouter l'apporteur</button>
     </div>
     <div class="panel">
       <div class="tag"><b>+</b>Créer une entreprise à la main</div>
@@ -497,7 +506,7 @@ body{padding-bottom:calc(84px + env(safe-area-inset-bottom,0px))}
       <div class="alert" id="checkAlert" hidden></div>
       <div class="tag"><b>03</b>Rapport d'intervention · touche un texte pour le corriger</div>
       <article class="sheet" id="sheet"></article>
-      <button type="button" class="btn primary" id="sendBtn" style="min-height:58px;font-size:15px">Envoyer au bureau</button>
+      <button type="button" class="btn primary" id="sendBtn" style="min-height:58px;font-size:15px">Envoyer au client</button>
       <div class="hint" id="sendHint"></div>
       <div class="btns">
         <button type="button" class="btn" id="pdfBtn">Télécharger le PDF</button>
@@ -561,12 +570,12 @@ body{padding-bottom:calc(84px + env(safe-area-inset-bottom,0px))}
       <input type="hidden" id="s-webhook"><input type="hidden" id="s-key">
     </div>
     <div class="panel">
-      <div class="tag"><b>→</b>Envoi automatique</div>
-      <h2>Envoi au bureau</h2>
+      <div class="tag"><b>→</b>Envoi des rapports</div>
+      <h2>Adresses de l'entreprise</h2>
       <label class="f">E-mail de l'admin (destinataire des rapports)<input type="text" inputmode="email" id="s-admin" autocomplete="off" placeholder="bureau@monentreprise.fr"></label>
-      <label class="f">Copie à (optionnel)<input type="text" inputmode="email" id="s-cc" autocomplete="off" placeholder="conducteur@monentreprise.fr"></label>
+      <label class="f">Copie de chaque rapport envoyé à un client (facultatif)<input type="text" inputmode="email" id="s-cc" autocomplete="off" placeholder="conducteur@monentreprise.fr"></label>
       <input type="hidden" id="s-mailhook">
-      <div class="hint">Le bouton « Envoyer au bureau » envoie le rapport en PDF et en Word à cette adresse, sans rien demander au technicien. Réglé une fois par l'admin, valable pour toute l'équipe.</div>
+      <div class="hint">Le bouton « Envoyer au client » de l'écran Rapport envoie le PDF au contact client du chantier (à renseigner dans chaque chantier, onglet Infos). La personne qui envoie est en copie, ainsi que l'adresse ci-dessus. Le bureau retrouve aussi tous les rapports dans chaque chantier.</div>
     </div>
     <div class="panel">
       <h2>Mon entreprise</h2>
@@ -897,7 +906,7 @@ function renderReport(){
     h += `</div></div>`;
   }
   $("sheet").innerHTML = h;
-  $("sendBtn").textContent = S.meta?.sentTo ? "Envoyé ✓ · renvoyer" : "Envoyer au bureau"; updateSendHint();
+  $("sendBtn").textContent = S.meta?.sentTo ? "Envoyé ✓ · renvoyer" : "Envoyer au client"; updateSendHint();
   // l'IA donne déjà sa liste ; l'appli n'ajoute un manque que si l'IA ne l'a pas signalé (évite les doublons)
   const norm = (t) => String(t).normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
   const ai = r.a_verifier.map(norm);
@@ -1086,11 +1095,14 @@ $("wordBtn").addEventListener("click", async () => {
 
 /* ---------- Send to office (Make → e-mail) ---------- */
 function pdfName(){ const slug = (S.report.infos.chantier || "chantier").normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-zA-Z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 40); return `${S.meta.num}_${slug}.pdf`; }
+const contactChantier = () => { if (!S.chantier) return null; const c = C.chantiers.find(x => x.id === S.chantier.id) || S.chantier; return c.contact_email ? { nom: c.contact_nom || "", email: c.contact_email } : null; };
 function updateSendHint(){
   const h = $("sendHint"); if (!h) return;
-  if (S.meta?.sentTo) h.textContent = `Déjà envoyé à ${S.meta.sentTo} le ${S.meta.sentAt}.`;
-  else if (S.admin) h.textContent = `Le PDF et le Word partent directement à ${S.admin}${S.cc ? " (copie : " + S.cc + ")" : ""}.`;
-  else h.textContent = "Renseigne l'e-mail de l'admin dans Réglages pour activer l'envoi.";
+  const ct = contactChantier();
+  if (!S.chantier) h.textContent = "Pour envoyer le rapport au client, rattache-le d'abord à un chantier.";
+  else if (S.meta?.sentTo) h.textContent = `Déjà envoyé à ${S.meta.sentTo} le ${S.meta.sentAt}.`;
+  else if (!ct) h.textContent = "Ajoute l'e-mail du contact client dans le chantier (onglet Infos) pour activer l'envoi.";
+  else h.textContent = `Le PDF part à ${ct.nom ? ct.nom + " (" + ct.email + ")" : ct.email}. Tu es en copie${S.cc ? ", ainsi que " + S.cc : ""}. Relis le rapport avant d'envoyer.`;
 }
 function saveHistory(quiet){
   const h = store.get("bat.hist", []); const i = h.findIndex(x => x.meta.num === S.meta.num);
@@ -1103,28 +1115,24 @@ function saveHistory(quiet){
 let sending = false;
 $("sendBtn").addEventListener("click", async () => {
   if (sending || !S.report) return;
-  if (!S.admin) { toast("Ajoute l'e-mail de l'admin dans Réglages."); return showTab("reglages"); }
+  const btn = $("sendBtn");
+  if (!S.chantier) return toast("Rattache d'abord le rapport à un chantier.");
+  const ct = contactChantier();
+  if (!ct) return toast("Ajoute l'e-mail du contact client dans le chantier (onglet Infos).");
   if (!window.jspdf) return toast("Le générateur PDF n'a pas chargé (connexion ?).");
-  if (S.meta.sentTo && $("sendBtn").dataset.confirm !== "1") { $("sendBtn").dataset.confirm = "1"; $("sendBtn").textContent = "Renvoyer quand même ?"; return; }
-  sending = true; const btn = $("sendBtn"); btn.disabled = true; btn.textContent = "Envoi en cours…";
+  if (btn.dataset.confirm !== "1") { btn.dataset.confirm = "1"; btn.textContent = `Confirmer l'envoi à ${ct.email}`; return; }
+  sending = true; btn.disabled = true; btn.textContent = "Envoi en cours…";
   try {
+    if (S.meta && !S.meta.dbId) saveHistory(true);
     const doc = await buildPdf(); const name = pdfName();
-    const r = S.report, inf = r.infos;
-    const sujet = `Rapport d'intervention – ${inf.chantier || "Chantier"} – ${inf.date || ""}`.trim();
-    const corps = `Bonjour,\n\nVeuillez trouver ci-joint le rapport d'intervention ${S.meta.num}.\n\nChantier : ${inf.chantier || "—"}\nClient : ${inf.client || "—"}\nDate : ${inf.date || "—"}\nIntervenant(s) : ${inf.intervenant || "—"}\n\n— ${S.company} (envoyé avec Batiria)`;
-    const fd = new FormData();
-    fd.append("pdf", new File([doc.output("blob")], name, { type: "application/pdf" }), name);
-    if (window.JSZip) { const wname = name.replace(/\.pdf$/, ".docx"); fd.append("word", new File([await buildWord()], wname, { type: "application/vnd.openxmlformats-officedocument.wordprocessingml.document" }), wname); }
-    fd.append("destinataire", S.admin); fd.append("copie", S.cc || "");
-    fd.append("sujet", sujet); fd.append("message", corps); fd.append("texte", reportText());
-    fd.append("entreprise", S.company); fd.append("numero", S.meta.num);
-    const res = await appelMake("envoi", fd);
-    if (!res.ok) throw { status: res.status };
-    const d = new Date(); S.meta.sentTo = S.admin; S.meta.sentAt = `${todayFR()} à ${pad(d.getHours())}h${pad(d.getMinutes())}`;
-    saveHistory(true); toast(`Rapport envoyé à ${S.admin}`);
+    const pdf = await blobToDataURL(doc.output("blob"));
+    if (pdf.length > 13000000) throw new Error("PDF trop lourd (9 Mo maximum) : enlève quelques photos");
+    const d0 = await appelFonction("notifier", { type: "rapport", chantier_id: S.chantier.id, numero: S.meta.num, date: S.report.infos?.date || "", nom_fichier: name, pdf });
+    const d = new Date(); S.meta.sentTo = d0.destinataire || ct.email; S.meta.sentAt = `${todayFR()} à ${pad(d.getHours())}h${pad(d.getMinutes())}`;
+    saveHistory(true); toast(`Rapport envoyé à ${S.meta.sentTo}`);
   } catch (e) {
-    toast(e?.status ? `L'envoi a échoué (erreur ${e.status}). Regarde l'historique du scénario d'envoi dans Make.` : "Impossible de joindre Make. Vérifie la connexion et le webhook d'envoi.");
-  } finally { sending = false; btn.disabled = false; btn.dataset.confirm = ""; btn.textContent = S.meta?.sentTo ? "Envoyé ✓ · renvoyer" : "Envoyer au bureau"; updateSendHint(); }
+    toast("L'envoi a échoué : " + (e?.message || "erreur"));
+  } finally { sending = false; btn.disabled = false; btn.dataset.confirm = ""; btn.textContent = S.meta?.sentTo ? "Envoyé ✓ · renvoyer" : "Envoyer au client"; updateSendHint(); }
 });
 
 /* ---------- History (local) ---------- */
@@ -1444,8 +1452,8 @@ async function renderDetail(){
   h += `<div class="sous" data-sous="rapports"${vis("rapports")}>${peut.rapport() ? `<button type="button" class="btn primary" data-act="rapport" data-id="${c.id}">Faire un rapport vocal</button>` : ""}<div class="list" id="cdRapports"><div class="empty">Chargement…</div></div></div>`;
   // Infos
   h += `<div class="sous" data-sous="infos"${vis("infos")}>`;
-  if (g) h += `<div class="grid2"><label class="f">Nom<input type="text" id="cd-nom" value="${esc(c.nom)}"></label><label class="f">Client<input type="text" id="cd-client" value="${esc(c.client || "")}"></label></div><div class="grid2"><label class="f">Adresse<input type="text" id="cd-adresse" value="${esc(c.adresse || "")}"></label><label class="f">Ville<input type="text" id="cd-ville" value="${esc(c.ville || "")}"></label></div><button type="button" class="btn" data-act="maj" data-id="${c.id}">Enregistrer les infos</button>`;
-  else h += `<div class="list">${[["Adresse", [c.adresse, c.ville].filter(Boolean).join(", ")], ["Client", c.client]].filter(x => x[1]).map(([k, v]) => `<div class="item"><div class="l"><span>${esc(k)}</span><strong>${esc(v)}</strong></div></div>`).join("") || `<div class="empty">Pas d'informations complémentaires.</div>`}</div>`;
+  if (g) h += `<div class="grid2"><label class="f">Nom<input type="text" id="cd-nom" value="${esc(c.nom)}"></label><label class="f">Client<input type="text" id="cd-client" value="${esc(c.client || "")}"></label></div><div class="grid2"><label class="f">Adresse<input type="text" id="cd-adresse" value="${esc(c.adresse || "")}"></label><label class="f">Ville<input type="text" id="cd-ville" value="${esc(c.ville || "")}"></label></div>${"contact_email" in c ? `<div class="grid2"><label class="f">Contact client (nom)<input type="text" id="cd-cnom" value="${esc(c.contact_nom || "")}"></label><label class="f">E-mail du contact client<input type="email" inputmode="email" id="cd-cmail" value="${esc(c.contact_email || "")}" placeholder="Reçoit les rapports"></label></div>` : ""}<button type="button" class="btn" data-act="maj" data-id="${c.id}">Enregistrer les infos</button>`;
+  else h += `<div class="list">${[["Adresse", [c.adresse, c.ville].filter(Boolean).join(", ")], ["Client", c.client], ["Contact client", [c.contact_nom, c.contact_email].filter(Boolean).join(" · ")]].filter(x => x[1]).map(([k, v]) => `<div class="item"><div class="l"><span>${esc(k)}</span><strong>${esc(v)}</strong></div></div>`).join("") || `<div class="empty">Pas d'informations complémentaires.</div>`}</div>`;
   h += `<div class="tag" style="margin-top:10px"><b>→</b>Personnes affectées</div>`;
   const actifs = C.membres.filter(m => m.actif);
   if (g) h += `<div class="chips">${actifs.map(m => `<button type="button" class="chip" data-act="aff" data-id="${c.id}" data-u="${m.user_id}" aria-pressed="${aff.has(m.user_id)}">${esc(m.nom || m.email)} · ${esc(ROLES[m.role].split(" ")[0])}</button>`).join("")}</div><div class="hint">Touche une personne pour l'affecter ou la retirer. Elle ne voit que les chantiers où elle est affectée.</div>`;
@@ -1470,7 +1478,8 @@ $("view-chantiers").addEventListener("click", async (e) => {
   else if (act === "rapport" && c) choisirChantier(c);
   else if (act === "maj" && c) {
     const nom = $("cd-nom").value.trim(); if (!nom) return toast("Le chantier doit avoir un nom.");
-    const { error } = await sb.from("chantiers").update({ nom, client: $("cd-client").value.trim() || null, adresse: $("cd-adresse").value.trim() || null, ville: $("cd-ville").value.trim() || null }).eq("id", id);
+    if ($("cd-cmail") && $("cd-cmail").value.trim() && !isMail($("cd-cmail").value.trim())) return toast("L'e-mail du contact client n'est pas valide.");
+    const { error } = await sb.from("chantiers").update({ nom, client: $("cd-client").value.trim() || null, adresse: $("cd-adresse").value.trim() || null, ville: $("cd-ville").value.trim() || null, ...($("cd-cmail") ? { contact_nom: $("cd-cnom").value.trim() || null, contact_email: $("cd-cmail").value.trim().toLowerCase() || null } : {}) }).eq("id", id);
     if (error) return toast("Modification impossible : " + error.message);
     toast("Chantier enregistré"); chargerChantiers();
   }
@@ -1506,11 +1515,12 @@ $("view-chantiers").addEventListener("click", async (e) => {
 });
 $("ch-create").addEventListener("click", async () => {
   const nom = $("ch-nom").value.trim(); if (!nom) return toast("Donne un nom au chantier.");
+  if ($("ch-cmail").value.trim() && !isMail($("ch-cmail").value.trim())) return toast("L'e-mail du contact client n'est pas valide.");
   const b = $("ch-create"); b.disabled = true;
   try {
-    const { data, error } = await sb.from("chantiers").insert({ nom, ville: $("ch-ville").value.trim() || null, client: $("ch-client").value.trim() || null, adresse: $("ch-adresse").value.trim() || null }).select().single();
+    const { data, error } = await sb.from("chantiers").insert({ nom, ville: $("ch-ville").value.trim() || null, client: $("ch-client").value.trim() || null, adresse: $("ch-adresse").value.trim() || null, ...($("ch-cnom").value.trim() ? { contact_nom: $("ch-cnom").value.trim() } : {}), ...($("ch-cmail").value.trim() ? { contact_email: $("ch-cmail").value.trim().toLowerCase() } : {}) }).select().single();
     if (error) return toast("Création impossible : " + error.message);
-    ["ch-nom", "ch-ville", "ch-client", "ch-adresse"].forEach(i => $(i).value = "");
+    ["ch-nom", "ch-ville", "ch-client", "ch-adresse", "ch-cnom", "ch-cmail"].forEach(i => $(i).value = "");
     C.ouvert = data.id; toast("Chantier créé"); await chargerChantiers(); $("chDetail").scrollIntoView({ block: "start" });
   } finally { b.disabled = false; }
 });
@@ -2015,8 +2025,14 @@ $("voirHisto").addEventListener("click", () => showTab("historique"));
 $("retourRapport").addEventListener("click", () => showTab("rapport"));
 
 /* --- Demande d'accès (nouvelle entreprise) et espace « Batiria » (super admin) --- */
-const TARIFS = { bureau: 29, chef: 12.5, technicien: 8 };
-const CGV_VERSION = "2026-11-27", CGV_URL = "https://batiria.github.io/BATIRIA-/cgv.html";
+const TARIFS = { bureau: 35, chef: 15, technicien: 10 }, REMISE_ANNUELLE = 0.2;
+const montantMensuel = (b, c, t) => b * TARIFS.bureau + c * TARIFS.chef + t * TARIFS.technicien;
+const montantAnnuel = (m) => Math.round(m * 12 * (1 - REMISE_ANNUELLE) * 100) / 100;
+const equivMensuel = (m, formule) => formule === "annuel" ? montantAnnuel(m) / 12 : m;
+const texteMontant = (m, formule) => formule === "annuel" ? `${nb(montantAnnuel(m))} € HT / an (soit ${nb(montantAnnuel(m) / 12)} € / mois)` : `${nb(m)} € HT / mois`;
+const lienApporteur = (code) => `https://batiria.github.io/BATIRIA-/?ref=${encodeURIComponent(code)}`;
+try { const r = new URLSearchParams(location.search).get("ref"); if (r) store.set("bat.ref", r.slice(0, 40)); } catch {}
+const CGV_VERSION = "2026-12-24", CGV_URL = "https://batiria.github.io/BATIRIA-/cgv.html";
 $("cgvAccepter").addEventListener("click", async () => {
   if (!$("cgvOk").checked) return authMsg("Merci de cocher la case pour continuer.");
   const b = $("cgvAccepter"); b.disabled = true;
@@ -2026,6 +2042,24 @@ $("cgvAccepter").addEventListener("click", async () => {
   location.reload();
 });
 async function notifier(corps){ try { await appelFonction("notifier", corps); return true; } catch { return false; } }
+async function afficherApporteur(ap){
+  showAuth("a-wait"); $("a-waitTitre").textContent = "Espace apporteur"; $("a-waitEquipe").hidden = true;
+  $("a-demande").innerHTML = `<div class="empty">Chargement…</div>`;
+  const { data, error } = await sb.rpc("mes_apports");
+  if (error) { $("a-demande").innerHTML = `<div class="alert">Indisponible : ${esc(error.message)}</div>`; return; }
+  const L = data || []; let total = 0, totalMoi = 0, nbClients = 0, nbEssais = 0;
+  const rows = L.map(x => {
+    const m = montantMensuel(x.nb_bureau, x.nb_chef, x.nb_compagnon), essai = x.essai_fin && !x.abonne, finie = essai && new Date(x.essai_fin) < new Date();
+    const statut = !x.actif ? (finie ? "Essai terminé" : "Suspendue") : essai ? `Essai jusqu'au ${finEssai(x.essai_fin)}` : "Client";
+    if (x.actif && !essai) { const v = equivMensuel(m, x.formule); total += v; nbClients++; if (x.a_moi) totalMoi += v; }
+    if (x.actif && essai) nbEssais++;
+    return `<div class="item"><div class="l"><strong>${esc(x.nom)} <span class="pill${statut === "Client" ? " ok" : ""}">${esc(statut)}</span></strong><span>Depuis le ${esc(frDate(x.depuis))} · ${x.nb_bureau} bureau · ${x.nb_chef} chef${x.nb_chef > 1 ? "s" : ""} · ${x.nb_compagnon} compagnon${x.nb_compagnon > 1 ? "s" : ""}</span><span><b>${texteMontant(m, x.formule)}</b>${essai ? " après l'essai" : ""} · ${x.apporteur ? (x.a_moi ? "<b>Apportée par toi</b>" : "Apporteur : " + esc(x.apporteur)) : "Sans apporteur"}</span></div></div>`;
+  }).join("");
+  $("a-demande").innerHTML = `<div class="hint">Bonjour ${esc(ap.nom)}. Voici toutes les entreprises Batiria et leur abonnement, en lecture seule.</div>
+    <div class="alert">${nbClients} client${nbClients > 1 ? "s" : ""} actif${nbClients > 1 ? "s" : ""} et ${nbEssais} essai${nbEssais > 1 ? "s" : ""} en cours · total des abonnements : <b>${nb(total)} € HT / mois</b> en moyenne, dont <b>${nb(totalMoi)} €</b> pour tes entreprises.</div>
+    <div class="list">${rows || `<div class="empty">Aucune entreprise pour l'instant.</div>`}</div>
+    <div class="hint">Ton lien d'inscription (les entreprises qui s'inscrivent avec te sont rattachées) :<br><span class="mono" style="word-break:break-all">${esc(lienApporteur(ap.code))}</span><br>Ton code : <b>${esc(ap.code)}</b></div>`;
+}
 const finEssai = (iso) => new Date(iso).toLocaleDateString("fr-FR", { day: "2-digit", month: "2-digit", year: "numeric" });
 async function afficherAttente(){
   showAuth("a-wait"); $("a-waitMail").textContent = ME.user.email;
@@ -2041,6 +2075,9 @@ async function afficherAttente(){
       : `<div class="alert">L'accès de <b>${esc(m.entreprise)}</b> est suspendu pour le moment.</div><p>${m.role === "admin" ? `Contacte-nous à <a href="mailto:batiria.contact@gmail.com">batiria.contact@gmail.com</a>.` : "Rapproche-toi de ton responsable."}</p>`;
     return;
   }
+  // Apporteur d'affaires : page des abonnements en lecture seule
+  const ap = await sb.rpc("est_apporteur");
+  if (ap.data && ap.data.nom) return afficherApporteur(ap.data);
   const { data } = await sb.from("demandes").select("*").eq("user_id", ME.user.id).order("created_at", { ascending: false }).limit(1);
   const d = (data || [])[0];
   const box = $("a-demande");
@@ -2053,6 +2090,7 @@ async function afficherAttente(){
       <label class="f">Nom de l'entreprise<input type="text" id="dmEnt" maxlength="120" placeholder="Ex. : Étanchéité Rhône-Alpes"></label>
       <div class="grid2"><label class="f">Ton nom<input type="text" id="dmNom" maxlength="120" placeholder="Prénom Nom"></label><label class="f">Téléphone<input type="text" id="dmTel" inputmode="tel" maxlength="40" placeholder="06…"></label></div>
       <label class="f">Message (facultatif)<textarea id="dmMsg" rows="2" maxlength="1000" placeholder="Taille de l'équipe, besoin…"></textarea></label>
+      <label class="f">Code apporteur (facultatif)<input type="text" id="dmCode" maxlength="40" value="${esc(store.get("bat.ref", ""))}" autocomplete="off"></label>
       <label class="cgv"><input type="checkbox" id="dmCgv"> <span>J'ai lu et j'accepte les <a href="${CGV_URL}" target="_blank" rel="noopener">conditions générales</a> pour mon entreprise.</span></label>
       <button type="button" class="btn primary" id="dmEnvoyer">Démarrer mon essai gratuit</button>
       <div class="hint">Ton espace s'ouvre tout de suite, sans carte bancaire, et tu en es l'administrateur. À la fin des 14 jours, on te recontacte pour continuer.</div>`;
@@ -2064,7 +2102,7 @@ async function envoyerDemande(){
   if (entreprise.length < 2) return authMsg("Indique le nom de ton entreprise.");
   if (!$("dmCgv").checked) return authMsg("Merci d'accepter les conditions générales.");
   const b = $("dmEnvoyer"); b.disabled = true; b.textContent = "Ouverture de ton espace…";
-  const { data, error } = await sb.from("demandes").insert({ entreprise, nom: $("dmNom").value.trim(), telephone: $("dmTel").value.trim(), message: $("dmMsg").value.trim(), email: ME.user.email, cgv_version: CGV_VERSION }).select("id, statut").single();
+  const { data, error } = await sb.from("demandes").insert({ entreprise, nom: $("dmNom").value.trim(), telephone: $("dmTel").value.trim(), message: $("dmMsg").value.trim(), email: ME.user.email, cgv_version: CGV_VERSION, ...($("dmCode").value.trim() ? { code_apporteur: $("dmCode").value.trim() } : {}) }).select("id, statut").single();
   if (error) { b.disabled = false; b.textContent = "Démarrer mon essai gratuit"; return authMsg("Inscription impossible : " + error.message); }
   await notifier({ type: "demande", id: data.id });
   if (data.statut === "acceptee") { toast("Ton espace est ouvert ! Choisis maintenant ton code PIN."); return setTimeout(() => location.reload(), 900); }
@@ -2072,14 +2110,15 @@ async function envoyerDemande(){
 }
 
 /* Onglet Batiria */
-const SA = { demandes: [], entreprises: [], confirm: null };
+const SA = { demandes: [], entreprises: [], apporteurs: [], confirm: null };
 async function chargerSA(){
-  const [d, e] = await Promise.all([
+  const [d, e, ap] = await Promise.all([
     sb.from("demandes").select("*").order("created_at", { ascending: false }).limit(50),
-    sb.rpc("sa_entreprises")
+    sb.rpc("sa_entreprises"),
+    sb.rpc("sa_apporteurs")
   ]);
   if (e.error) { $("saEnt").innerHTML = `<div class="empty">Indisponible : ${esc(e.error.message)}</div>`; return; }
-  SA.demandes = d.data || []; SA.entreprises = e.data || [];
+  SA.demandes = d.data || []; SA.entreprises = e.data || []; SA.apporteurs = ap.error ? null : (ap.data || []);
   renderSA();
 }
 function renderSA(){
@@ -2089,21 +2128,61 @@ function renderSA(){
     : `<div class="empty">Aucune demande en attente. Les nouvelles entreprises ouvrent leur essai toutes seules : elles apparaissent dans la liste ci-dessous.</div>`;
   let total = 0;
   $("saEnt").innerHTML = SA.entreprises.map(x => {
-    const bureau = x.nb_admin + x.nb_conducteur, montant = bureau * TARIFS.bureau + x.nb_chef * TARIFS.chef + x.nb_compagnon * TARIFS.technicien;
+    const bureau = x.nb_admin + x.nb_conducteur, montant = montantMensuel(bureau, x.nb_chef, x.nb_compagnon);
     const essai = x.essai_fin && !x.abonne, finie = essai && new Date(x.essai_fin) < new Date();
-    if (x.actif && !essai) total += montant;
+    if (x.actif && !essai) total += equivMensuel(montant, x.formule);
     const pill = essai ? `<span class="pill">${finie ? "Essai terminé le" : "Essai jusqu'au"} ${esc(finEssai(x.essai_fin))}</span>` : x.actif ? "" : `<span class="pill">Suspendue</span>`;
     const btnEssai = essai ? `<button type="button" class="btn primary small" data-sa="client" data-id="${x.id}">${SA.confirm === "c:" + x.id ? "Confirmer" : "Passer client"}</button><button type="button" class="btn small" data-sa="prolonger" data-id="${x.id}">+14 jours</button>` : "";
     return `<div class="item"><div class="l"><strong>${esc(x.nom)} ${pill}</strong>
       <span>${bureau} bureau · ${x.nb_chef} chef${x.nb_chef > 1 ? "s" : ""} · ${x.nb_compagnon} technicien${x.nb_compagnon > 1 ? "s" : ""}${x.nb_invitations ? ` · ${x.nb_invitations} invitation${x.nb_invitations > 1 ? "s" : ""} en attente` : ""}</span>
-      <span>${x.admin_email ? esc(x.admin_email) + " · " : ""}depuis le ${esc(frDate(x.created_at))} · <b>${nb(montant)} € HT / mois</b></span></div>
-      <div class="r">${btnEssai}${essai && !x.actif ? "" : `<button type="button" class="btn ${x.actif ? "ghost" : ""} small" data-sa="${x.actif ? "suspendre" : "reactiver"}" data-id="${x.id}">${x.actif ? (SA.confirm === "s:" + x.id ? "Confirmer" : "Suspendre") : "Réactiver"}</button>`}</div></div>`;
+      <span>${x.admin_email ? esc(x.admin_email) + " · " : ""}depuis le ${esc(frDate(x.created_at))} · <b>${texteMontant(montant, x.formule)}</b></span>
+      ${SA.apporteurs ? `<span class="saap"><select data-saap="${x.id}" aria-label="Apporteur de ${esc(x.nom)}"><option value="">Sans apporteur</option>${SA.apporteurs.map(a => `<option value="${a.id}"${a.id === x.apporteur_id ? " selected" : ""}>Apporteur : ${esc(a.nom)}</option>`).join("")}</select></span>` : ""}</div>
+      <div class="r">${x.formule !== undefined ? `<button type="button" class="btn small" data-sa="formule" data-id="${x.id}" data-f="${x.formule === "annuel" ? "mensuel" : "annuel"}">${x.formule === "annuel" ? "À l'année · passer au mois" : "Au mois · passer à l'année"}</button>` : ""}${btnEssai}${essai && !x.actif ? "" : `<button type="button" class="btn ${x.actif ? "ghost" : ""} small" data-sa="${x.actif ? "suspendre" : "reactiver"}" data-id="${x.id}">${x.actif ? (SA.confirm === "s:" + x.id ? "Confirmer" : "Suspendre") : "Réactiver"}</button>`}</div></div>`;
   }).join("") || `<div class="empty">Aucune entreprise.</div>`;
-  $("saTotal").innerHTML = `Total des abonnements actifs (hors essais) : <b>${nb(total)} € HT / mois</b> (Bureau ${nb(TARIFS.bureau)} €, Chef ${nb(TARIFS.chef)} €, Technicien ${nb(TARIFS.technicien)} € par poste, hors frais d'installation).`;
+  $("saTotal").innerHTML = `Total des abonnements actifs (hors essais) : <b>${nb(total)} € HT / mois</b> en moyenne. Par poste et par mois : bureau ${nb(TARIFS.bureau)} €, chef d'équipe ${nb(TARIFS.chef)} €, compagnon ${nb(TARIFS.technicien)} € ; à l'année −20 % (${nb(montantAnnuel(TARIFS.bureau))} €, ${nb(montantAnnuel(TARIFS.chef))} €, ${nb(montantAnnuel(TARIFS.technicien))} € par an).`;
+  renderApporteurs();
 }
+function renderApporteurs(){
+  const box = $("saAp"); if (!box) return;
+  if (!SA.apporteurs) { box.innerHTML = `<div class="empty">Apporteurs indisponibles : lance le script 14 dans Supabase.</div>`; $("saNbAp").textContent = ""; return; }
+  $("saNbAp").textContent = SA.apporteurs.length + " apporteur" + (SA.apporteurs.length > 1 ? "s" : "");
+  box.innerHTML = SA.apporteurs.length ? SA.apporteurs.map(a => `<div class="item"><div class="l"><strong>${esc(a.nom)} · code ${esc(a.code)}</strong><span>${esc(a.email)} · ${a.nb_entreprises} entreprise${a.nb_entreprises > 1 ? "s" : ""}</span><span class="mono" style="word-break:break-all">${esc(lienApporteur(a.code))}</span></div><div class="r"><button type="button" class="btn small" data-sa="ap-copier" data-code="${esc(a.code)}">Copier le lien</button><button type="button" class="btn ghost small" data-sa="ap-suppr" data-id="${a.id}">${SA.confirm === "a:" + a.id ? "Confirmer" : "Supprimer"}</button></div></div>`).join("")
+    : `<div class="empty">Aucun apporteur pour l'instant.</div>`;
+}
+$("view-batiria").addEventListener("change", async (e) => {
+  const id = e.target.dataset?.saap; if (!id) return;
+  const { error } = await sb.rpc("sa_attribuer_apporteur", { p_entreprise: id, p_apporteur: e.target.value || null });
+  if (error) return toast("Impossible : " + error.message);
+  toast("Apporteur enregistré"); chargerSA();
+});
+$("saApCreer").addEventListener("click", async () => {
+  const nom = $("saApNom").value.trim(), email = $("saApMail").value.trim().toLowerCase();
+  if (!nom || !isMail(email)) return toast("Indique le nom et un e-mail valide.");
+  const { data, error } = await sb.rpc("sa_creer_apporteur", { p_nom: nom, p_email: email });
+  if (error) return toast("Impossible : " + (/unique|duplicate/i.test(error.message) ? "cet e-mail est déjà apporteur" : error.message));
+  $("saApNom").value = ""; $("saApMail").value = "";
+  toast(`Apporteur ajouté · code ${data}`); chargerSA();
+});
 $("view-batiria").addEventListener("click", async (e) => {
   const b = e.target.closest("[data-sa]"); if (!b) return;
   const a = b.dataset.sa, id = b.dataset.id;
+  if (a === "formule") {
+    const { error } = await sb.rpc("sa_formule", { p_entreprise: id, p_formule: b.dataset.f });
+    if (error) return toast("Impossible : " + error.message);
+    toast(b.dataset.f === "annuel" ? "Formule à l'année (−20 %)" : "Formule au mois"); return chargerSA();
+  }
+  if (a === "ap-copier") {
+    const lien = lienApporteur(b.dataset.code);
+    try { await navigator.clipboard.writeText(lien); toast("Lien copié"); } catch { toast(lien); }
+    return;
+  }
+  if (a === "ap-suppr") {
+    if (SA.confirm !== "a:" + id) { SA.confirm = "a:" + id; return renderSA(); }
+    SA.confirm = null;
+    const { error } = await sb.rpc("sa_supprimer_apporteur", { p_id: id });
+    if (error) return toast("Impossible : " + error.message);
+    toast("Apporteur supprimé (ses entreprises restent)"); return chargerSA();
+  }
   if (a === "valider") {
     b.disabled = true;
     const { error } = await sb.rpc("sa_valider_demande", { p_id: id });
